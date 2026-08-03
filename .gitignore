@@ -1,0 +1,8 @@
+node_modules/
+.vs/
+*.user
+*.suo
+bin/
+obj/
+dist/
+coverage/
