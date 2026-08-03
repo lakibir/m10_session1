@@ -1,0 +1,40 @@
+<section class="panel">
+  <header class="panel__header">
+    <h2>Enrollment List</h2>
+    <p>Approve requests from the central store. Every widget updates together.</p>
+  </header>
+
+  @if (store.isLoading()) {
+    <p class="muted">Loading enrollments...</p>
+  }
+
+  @for (enrollment of store.entities(); track enrollment.id) {
+    <article class="enrollment-card">
+      <div>
+        <h3>{{ enrollment.studentName }}</h3>
+        <p>{{ enrollment.courseName }}</p>
+        <p class="meta">
+          Enrolled {{ formatDate(enrollment.enrolledAt) }}
+        </p>
+      </div>
+
+      <div class="actions">
+        <span class="status" [attr.data-status]="enrollment.status">
+          {{ enrollment.status }}
+        </span>
+
+        @if (enrollment.status === 'Pending') {
+          <button type="button" (click)="onApprove(enrollment.id)">Approve</button>
+        }
+      </div>
+    </article>
+  }
+
+  @if (!store.isLoading() && store.entities().length === 0) {
+    <p class="muted">No enrollments found.</p>
+  }
+
+  @if (store.error()) {
+    <p class="error">{{ store.error() }}</p>
+  }
+</section>

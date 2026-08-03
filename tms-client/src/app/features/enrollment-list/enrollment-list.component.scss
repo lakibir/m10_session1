@@ -1,0 +1,61 @@
+.panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.panel__header h2 {
+  margin: 0;
+}
+
+.panel__header p,
+.muted,
+.meta {
+  margin: 0;
+  color: #6b7280;
+}
+
+.enrollment-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid #dbe4ff;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.05);
+}
+
+.enrollment-card h3 {
+  margin: 0 0 0.25rem;
+}
+
+.actions {
+  display: grid;
+  justify-items: end;
+  gap: 0.6rem;
+}
+
+.status {
+  padding: 0.35rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.status[data-status='Approved'] {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.status[data-status='Rejected'] {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.error {
+  margin: 0;
+  color: #b91c1c;
+}
