@@ -1,0 +1,7 @@
+HTTP/1.1 404 Not Found
+Content-Type: application/problem+json
+Date: Thu, 06 Aug 2026 08:41:23 GMT
+Server: Kestrel
+Transfer-Encoding: chunked
+
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Not Found","status":404,"traceId":"00-6cd6870bf0b5877b6b1805f5631647ee-d90040bcd052871b-00"}

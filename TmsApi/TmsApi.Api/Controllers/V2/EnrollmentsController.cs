@@ -1,11 +1,14 @@
 using Asp.Versioning;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using TmsApi.Api.Hubs;
 using TmsApi.Api.Services;
 using TmsApi.Application.Enrollments.Commands;
 using TmsApi.Application.Enrollments.Queries;
 using TmsApi.Application.DTOs;
+using TmsApi.Application.Hubs;
 using TmsApi.Infrastructure.Persistence;
 
 namespace TmsApi.Api.Controllers.V2;
@@ -16,7 +19,8 @@ namespace TmsApi.Api.Controllers.V2;
 public class EnrollmentsController(
     IMediator mediator,
     TmsDbContext context,
-    EnrollmentApprovalState approvalState) : ControllerBase
+    EnrollmentApprovalState approvalState,
+    IHubContext<TmsHub, ITmsHubClient> hubContext) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(List<EnrollmentListItemDto>), StatusCodes.Status200OK)]
@@ -73,7 +77,7 @@ public class EnrollmentsController(
     [HttpPost("{id}/approve")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    public IActionResult ApproveEnrollment(string id)
+    public async Task<IActionResult> ApproveEnrollment(string id)
     {
         if (!int.TryParse(id, out _))
         {
@@ -84,6 +88,7 @@ public class EnrollmentsController(
         }
 
         approvalState.Approve(id);
+        await hubContext.Clients.All.ReceiveEnrollmentStatusUpdated(id, "Approved");
         return NoContent();
     }
 

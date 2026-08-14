@@ -24,6 +24,13 @@ using TmsApi.Application.Interfaces;
 using TmsApi.Domain.Entities;
 using TmsApi.Infrastructure.Persistence;
 using TmsApi.Infrastructure.Services;
+using TmsApi.Infrastructure.Transcripts;
+using System.Threading.Channels;
+using TmsApi.Application.Transcripts;
+using TmsApi.Infrastructure.Workers;
+using TmsApi.Api.Hubs;
+using TmsApi.Api.Notifications;
+using TmsApi.Application.Notifications;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,17 +42,18 @@ builder.Services.AddControllers(options =>
 builder.Services.AddAuthentication();
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton<EnrollmentWorker>();
-
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<ITranscriptNotificationService, SignalRTranscriptNotificationService>();
 builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
 builder.Services.AddScoped<ICourseService, CourseService>();
 builder.Services.AddScoped<ICachedCourseService, CachedCourseService>();
-
+builder.Services.AddHostedService<TranscriptWorker>();
 builder.Services.AddValidatorsFromAssembly(typeof(EnrollStudentValidator).Assembly);
 builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(EnrollStudentHandler).Assembly));
 builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
 builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
-
+builder.Services.AddSingleton<ITranscriptStatusStore, InMemoryTranscriptStatusStore>();
 builder.Services.AddOptions<PaymentOptions>()
     .BindConfiguration("Payments")
     .ValidateDataAnnotations()
@@ -136,25 +144,34 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+builder.Services.AddSingleton(Channel.CreateBounded<TranscriptRequest>(
+    new BoundedChannelOptions(100)
+    {
+        FullMode = BoundedChannelFullMode.Wait
+    }));
+
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<EnrollmentArchiveService>();
 builder.Services.AddSingleton<EnrollmentApprovalState>();
 builder.Services.AddProblemDetails();
+
+// Load allowed origins from configuration
+var allowedOrigins = builder.Configuration
+    .GetSection("AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:4200"];
+
+// Register the CORS policy in the Dependency Injection container
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAngular", policy =>
-        policy.SetIsOriginAllowed(origin =>
-        {
-            if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri))
-            {
-                return false;
-            }
-
-            return uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
-        })
-              .AllowAnyHeader()
-              .AllowAnyMethod());
+    options.AddPolicy("TmsClient", policy =>
+    {
+        policy.WithOrigins(allowedOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials() // Vital for HttpOnly auth cookies in Session 2
+            .SetPreflightMaxAge(TimeSpan.FromMinutes(10));
+    });
 });
 
 builder.Services.AddApiVersioning(options =>
@@ -183,6 +200,7 @@ builder.Host.UseDefaultServiceProvider(options =>
 });
 
 var app = builder.Build();
+
 app.UseStatusCodePages();
 app.UseMiddleware<V1DeprecationMiddleware>();
 
@@ -198,13 +216,17 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseExceptionHandler();
+
+// CRITICAL: Middleware order matters!
+// UseRouting -> UseCors -> UseAuthentication -> UseAuthorization
 app.UseRouting();
-app.UseCors("AllowAngular");
+app.UseCors("TmsClient");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseExceptionHandler();
+
 app.MapControllers();
+app.MapHub<TmsHub>("/hubs/tms");
 app.MapGet("/health/live", () => Results.Ok("live")).DisableRateLimiting();
 app.MapGet("/health/ready", () => Results.Ok("ready")).DisableRateLimiting();
 app.MapGet("/", () => Results.Ok(new
@@ -256,6 +278,7 @@ using (var scope = app.Services.CreateScope())
         context.SaveChanges();
     }
 }
+
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();

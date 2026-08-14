@@ -1,38 +1,55 @@
-import { Routes } from "@angular/router";
+import { Routes } from '@angular/router';
 
 export const routes: Routes = [
   {
-    path: "dashboard",
+    path: 'dashboard',
     loadComponent: () =>
       import(
-        "./features/student-dashboard/student-dashboard.component"
+        './features/student-dashboard/student-dashboard.component'
       ).then((m) => m.StudentDashboardComponent),
   },
-
-  // Exercise 4: Add the parameterized route for Course Detail
   {
-    path: "courses/:id",
+    path: 'courses/:id',
     loadComponent: () =>
-      import(
-        "./features/course-detail/course-detail.component"
-      ).then((m) => m.CourseDetailComponent),
+      import('./features/course-detail/course-detail.component').then(
+        (m) => m.CourseDetailComponent
+      ),
   },
-
   {
-    path: "enroll",
+    path: 'enroll',
     loadComponent: () =>
-      import(
-        "./features/enrollment-form/enrollment-form"
-      ).then((m) => m.EnrollmentFormComponent), // <-- Fixed to match your class name exactly
+      import('./features/enrollment-form/enrollment-form').then(
+        (m) => m.EnrollmentFormComponent
+      ),
   },
-
   {
-    path: "enrollment-week",
+    path: 'enrollment-week',
     loadComponent: () =>
       import(
-        "./features/enrollment-week/enrollment-week.component"
+        './features/enrollment-week/enrollment-week.component'
       ).then((m) => m.EnrollmentWeekComponent),
   },
-
-  { path: "", redirectTo: "dashboard", pathMatch: "full" },
+  {
+    path: 'enrollments',
+    loadComponent: () =>
+      import(
+        './features/enrollment-list/enrollment-list.component'
+      ).then((m) => m.EnrollmentListComponent),
+  },
+  {
+    path: 'grade-submission',
+    loadComponent: () =>
+      import('./features/grade-submission/grade-submission.component').then(
+        (m) => m.GradeSubmissionComponent,
+      ),
+  },
+  {
+    path: 'instructor',
+    loadComponent: () =>
+      import(
+        './features/instructor-dashboard/instructor-dashboard'
+      ).then((m) => m.InstructorDashboardComponent),
+  },
+  { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
 ];
+

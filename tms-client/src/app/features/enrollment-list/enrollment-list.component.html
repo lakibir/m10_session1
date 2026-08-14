@@ -1,40 +1,45 @@
-<section class="panel">
-  <header class="panel__header">
-    <h2>Enrollment List</h2>
-    <p>Approve requests from the central store. Every widget updates together.</p>
-  </header>
+﻿<h2>Enrollment Records</h2>
+@if (store.isLoading()) {
+  <p>Loading enrollments...</p>
+}
+@if (store.error()) {
+  <p class="error">{{ store.error() }}</p>
+}
+<table mat-table [dataSource]="dataSource" matSort class="mat-elevation-z8">
+  <!-- Student Name Column -->
+  <ng-container matColumnDef="studentName">
+    <th mat-header-cell *matHeaderCellDef mat-sort-header>Student</th>
+    <td mat-cell *matCellDef="let row">{{ row.studentName }}</td>
+  </ng-container>
 
-  @if (store.isLoading()) {
-    <p class="muted">Loading enrollments...</p>
-  }
+  <!-- Course Name Column -->
+  <ng-container matColumnDef="courseName">
+    <th mat-header-cell *matHeaderCellDef mat-sort-header>Course</th>
+    <td mat-cell *matCellDef="let row">{{ row.courseName }}</td>
+  </ng-container>
 
-  @for (enrollment of store.entities(); track enrollment.id) {
-    <article class="enrollment-card">
-      <div>
-        <h3>{{ enrollment.studentName }}</h3>
-        <p>{{ enrollment.courseName }}</p>
-        <p class="meta">
-          Enrolled {{ formatDate(enrollment.enrolledAt) }}
-        </p>
-      </div>
+  <!-- Status Column -->
+  <ng-container matColumnDef="status">
+    <th mat-header-cell *matHeaderCellDef mat-sort-header>Status</th>
+    <td mat-cell *matCellDef="let row">
+      <span class="status-badge" [class]="row.status.toLowerCase()">
+        {{ row.status }}
+      </span>
+    </td>
+  </ng-container>
 
-      <div class="actions">
-        <span class="status" [attr.data-status]="enrollment.status">
-          {{ enrollment.status }}
-        </span>
+  <!-- Actions Column -->
+  <ng-container matColumnDef="actions">
+    <th mat-header-cell *matHeaderCellDef>Actions</th>
+    <td mat-cell *matCellDef="let row">
+      @if (row.status === 'Pending') {
+        <button (click)="store.approveEnrollment(row.id)">Approve</button>
+      }
+    </td>
+  </ng-container>
 
-        @if (enrollment.status === 'Pending') {
-          <button type="button" (click)="onApprove(enrollment.id)">Approve</button>
-        }
-      </div>
-    </article>
-  }
-
-  @if (!store.isLoading() && store.entities().length === 0) {
-    <p class="muted">No enrollments found.</p>
-  }
-
-  @if (store.error()) {
-    <p class="error">{{ store.error() }}</p>
-  }
-</section>
+  <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+  <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+</table>
+<mat-paginator [pageSizeOptions]="[10, 25, 50]" showFirstLastButtons>
+</mat-paginator>

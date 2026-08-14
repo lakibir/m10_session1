@@ -8,8 +8,9 @@ import {
 } from '@ngrx/signals';
 import { withEntities, setAllEntities, updateEntity } from '@ngrx/signals/entities';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, concatMap, pipe, tap, catchError } from 'rxjs';
+import { EMPTY, concatMap, pipe, switchMap, tap, catchError } from 'rxjs';
 import { EnrollmentService } from '../services/enrollment.service';
+import { LiveSyncService } from '../services/live-sync.service';
 import { Enrollment } from '../models/enrollment.model';
 
 type EnrollmentState = {
@@ -32,7 +33,16 @@ export const EnrollmentStore = signalStore(
       () => store.entities().filter((enrollment) => enrollment.status === 'Approved').length,
     ),
   })),
-  withMethods((store, api = inject(EnrollmentService)) => ({
+  withMethods((store, api = inject(EnrollmentService), sync = inject(LiveSyncService)) => ({
+    listenForLiveUpdates: rxMethod<void>(
+      pipe(
+        tap(() => sync.connect()),
+        switchMap(() => sync.events$),
+        tap((event) => {
+          patchState(store, updateEntity({ id: event.id, changes: { status: event.status } }));
+        }),
+      ),
+    ),
     loadEnrollments: rxMethod<void>(
       pipe(
         tap(() => patchState(store, { isLoading: true, error: null })),
