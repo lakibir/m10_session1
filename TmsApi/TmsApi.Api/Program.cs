@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.CookiePolicy;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -10,6 +11,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Scalar.AspNetCore;
+using System;
+using System.IO;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.Caching.Hybrid;
 using TmsApi.Api.ExceptionHandlers;
@@ -32,9 +35,12 @@ using TmsApi.Infrastructure.Workers;
 using TmsApi.Api.Hubs;
 using TmsApi.Api.Notifications;
 using TmsApi.Application.Notifications;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddOpenApi();
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<AuditLogFilter>();
@@ -55,6 +61,7 @@ builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavi
 builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddSingleton<ITranscriptStatusStore, InMemoryTranscriptStatusStore>();
+
 builder.Services.AddOptions<PaymentOptions>()
     .BindConfiguration("Payments")
     .ValidateDataAnnotations()
@@ -157,12 +164,30 @@ builder.Services.AddScoped<EnrollmentArchiveService>();
 builder.Services.AddSingleton<EnrollmentApprovalState>();
 builder.Services.AddProblemDetails();
 
-// Load allowed origins from configuration
+var isLocalHost = builder.Environment.IsDevelopment() ||
+                  builder.Environment.IsEnvironment("Local") ||
+                  (builder.Configuration["urls"]?.Contains("localhost", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                  (builder.Configuration["urls"]?.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                  (builder.Configuration["ASPNETCORE_URLS"]?.Contains("localhost", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                  (builder.Configuration["ASPNETCORE_URLS"]?.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase) ?? false);
+
+var isLocalDevelopment = isLocalHost || builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Local");
+
+// Localhost must be treated as local even when the host is running under Production mode.
+var antiForgeryCookieSameSite = isLocalDevelopment ? SameSiteMode.Lax : SameSiteMode.None;
+var antiForgeryCookieSecurePolicy = isLocalDevelopment ? CookieSecurePolicy.None : CookieSecurePolicy.SameAsRequest;
+
+builder.Services.Configure<CookiePolicyOptions>(options =>
+{
+    options.MinimumSameSitePolicy = antiForgeryCookieSameSite;
+    options.Secure = antiForgeryCookieSecurePolicy;
+    options.HttpOnly = HttpOnlyPolicy.None;
+});
+
 var allowedOrigins = builder.Configuration
     .GetSection("AllowedOrigins").Get<string[]>()
     ?? ["http://localhost:4200"];
 
-// Register the CORS policy in the Dependency Injection container
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("TmsClient", policy =>
@@ -170,7 +195,7 @@ builder.Services.AddCors(options =>
         policy.WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .AllowCredentials() // Vital for HttpOnly auth cookies in Session 2
+            .AllowCredentials()
             .SetPreflightMaxAge(TimeSpan.FromMinutes(10));
     });
 });
@@ -188,17 +213,22 @@ builder.Services.AddApiVersioning(options =>
     options.SubstituteApiVersionInUrl = true;
 });
 
-// Register Antiforgery service for XSRF protection
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-XSRF-TOKEN";
+    options.Cookie.Name = "XSRF-TOKEN";
+    options.Cookie.Path = "/";
+    options.Cookie.HttpOnly = false;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.None;
+    options.Cookie.IsEssential = true;
+    options.SuppressXFrameOptionsHeader = true;
 });
 
-// Register TmsDbContext scoped for incoming HTTP requests
 builder.Services.AddDbContext<TmsDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("TmsDatabase"))
-           .LogTo(Console.WriteLine, LogLevel.Information) // Log SQL to output window
-           .EnableSensitiveDataLogging()); // Show parameters in query logs (dev only)
+           .LogTo(Console.WriteLine, LogLevel.Information)
+           .EnableSensitiveDataLogging());
 
 builder.Host.UseDefaultServiceProvider(options =>
 {
@@ -211,46 +241,43 @@ var app = builder.Build();
 app.UseStatusCodePages();
 app.UseMiddleware<V1DeprecationMiddleware>();
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseDeveloperExceptionPage();
-    app.MapScalarApiReference(options =>
-    {
-        options.WithTitle("TMS API Reference")
-            .WithTheme(ScalarTheme.DeepSpace)
-            .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient);
-    });
-}
+app.UseDeveloperExceptionPage();
+app.MapOpenApi();
+app.MapScalarApiReference();
 
 app.UseExceptionHandler();
 
-// CRITICAL: Middleware order matters!
-// UseRouting -> UseCors -> UseAuthentication -> UseAuthorization
+// Middleware Order: UseRouting -> UseCors -> RateLimiter -> Auth -> Antiforgery -> MapControllers
 app.UseRouting();
 app.UseCors("TmsClient");
+app.UseCookiePolicy();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Issue readable XSRF-TOKEN cookie when a session is present so Angular can read it
 app.Use(async (context, next) =>
 {
-    if (context.User.Identity?.IsAuthenticated == true || context.Request.Cookies.ContainsKey("tms_auth"))
+    if (context.User.Identity?.IsAuthenticated == true ||
+        context.Request.Cookies.ContainsKey("tms_auth"))
     {
         var antiforgery = context.RequestServices.GetRequiredService<IAntiforgery>();
         var tokens = antiforgery.GetAndStoreTokens(context);
+
         context.Response.Cookies.Append("XSRF-TOKEN", tokens.RequestToken!, new CookieOptions
         {
-            HttpOnly = false, // MUST be false so Angular JavaScript can read it
+            HttpOnly = false,
             Secure = !app.Environment.IsDevelopment(),
-            SameSite = SameSiteMode.Strict
+            SameSite = SameSiteMode.Strict,
+            Path = "/",
+            IsEssential = true
         });
     }
+
     await next();
 });
 
 app.MapControllers();
-app.MapHub<TmsHub>("/hubs/tms");
+app.MapHub<TmsHub>("/hubs/tms").RequireCors("TmsClient");
 app.MapGet("/health/live", () => Results.Ok("live")).DisableRateLimiting();
 app.MapGet("/health/ready", () => Results.Ok("ready")).DisableRateLimiting();
 app.MapGet("/", () => Results.Ok(new
@@ -258,50 +285,6 @@ app.MapGet("/", () => Results.Ok(new
     message = "TMS API is running",
     endpoints = new[] { "/api/courses", "/api/courses/{id}", "/api/courses/{courseId}/enrollments" }
 }));
-app.MapGet("/api/enrollments/worker-smoke", (EnrollmentWorker worker) =>
-{
-    worker.ProcessBatch();
-    return Results.Ok("processed");
-});
-
-// Seed test data at startup
-using (var scope = app.Services.CreateScope())
-{
-    var context = scope.ServiceProvider.GetRequiredService<TmsDbContext>();
-    context.Database.Migrate(); // Applies any pending migrations; keeps migration history intact
-
-    if (!context.Students.Any())
-    {
-        var students = new List<Student>
-        {
-            new() { RegistrationNumber = "TMS-2026-0001", Name = "Alice Smith", GPA = 3.8m, IsActive = true },
-            new() { RegistrationNumber = "TMS-2026-0002", Name = "Bob Jones", GPA = 2.9m, IsActive = true },
-            new() { RegistrationNumber = "TMS-2026-0003", Name = "Charlie Brown", GPA = 3.4m, IsActive = false },
-            new() { RegistrationNumber = "TMS-2026-0004", Name = "Diana Prince", GPA = 3.9m, IsActive = true },
-            new() { RegistrationNumber = "TMS-2026-0005", Name = "Evan Wright", GPA = 2.5m, IsActive = true }
-        };
-        context.Students.AddRange(students);
-
-        var courses = new List<Course>
-        {
-            new() { Code = "CS-101", Title = "Introduction to Computer Science", MaxCapacity = 30 },
-            new() { Code = "CS-201", Title = "Data Structures and Algorithms", MaxCapacity = 25 },
-            new() { Code = "MAT-101", Title = "Calculus I", MaxCapacity = 40 }
-        };
-        context.Courses.AddRange(courses);
-        context.SaveChanges();
-
-        var enrollments = new List<Enrollment>
-        {
-            new() { StudentId = students[0].Id, CourseId = courses[0].Id, Grade = 4.0m },
-            new() { StudentId = students[0].Id, CourseId = courses[1].Id, Grade = 3.6m },
-            new() { StudentId = students[1].Id, CourseId = courses[0].Id, Grade = 2.8m },
-            new() { StudentId = students[3].Id, CourseId = courses[1].Id, Grade = 3.9m }
-        };
-        context.Enrollments.AddRange(enrollments);
-        context.SaveChanges();
-    }
-}
 
 if (app.Environment.IsDevelopment())
 {

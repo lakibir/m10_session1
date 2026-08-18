@@ -1,6 +1,7 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
+import { Service } from '@angular/core';
 import { environment } from '../../environments/environment';
 
 export interface TmsUser {
@@ -13,7 +14,7 @@ export interface LoginRequest {
   password: string;
 }
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class AuthService {
   private http = inject(HttpClient);
   currentUser = signal<TmsUser | null>(null);
@@ -27,9 +28,16 @@ export class AuthService {
     await firstValueFrom(
       this.http.post<void>(`${environment.apiUrl}/auth/login`, credentials)
     );
+
     const user = await firstValueFrom(
       this.http.get<TmsUser>(`${environment.apiUrl}/auth/me`)
     );
+
     this.currentUser.set(user);
+  }
+
+  async logout() {
+    await firstValueFrom(this.http.post<void>(`${environment.apiUrl}/auth/logout`, {}));
+    this.currentUser.set(null);
   }
 }

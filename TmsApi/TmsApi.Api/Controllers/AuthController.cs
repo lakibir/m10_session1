@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Hosting;
 using TmsApi.Application.DTOs;
@@ -5,9 +6,11 @@ using TmsApi.Application.DTOs;
 namespace TmsApi.Api.Controllers;
 
 [ApiController]
-[Route("api/{version:apiVersion}/auth")]
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/auth")]
 public class AuthController : ControllerBase
 {
+    [IgnoreAntiforgeryToken]
     [HttpPost("login")]
     public IActionResult Login([FromBody] LoginRequest request, [FromServices] IWebHostEnvironment env)
     {
@@ -18,8 +21,10 @@ public class AuthController : ControllerBase
             {
                 HttpOnly = true,
                 Secure = !env.IsDevelopment(),
-                SameSite = SameSiteMode.Strict,
-                Expires = DateTimeOffset.UtcNow.AddHours(2)
+                SameSite = env.IsDevelopment() ? SameSiteMode.Lax : SameSiteMode.None,
+                Path = "/",
+                Expires = DateTimeOffset.UtcNow.AddHours(2),
+                IsEssential = true
             });
             return Ok(new UserProfileDto("System Admin", "Admin"));
         }

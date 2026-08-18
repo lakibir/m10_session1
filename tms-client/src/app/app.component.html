@@ -1,2 +1,40 @@
-<!-- TMS Dashboard Application -->
-<router-outlet />
+<div class="identity-demo-shell">
+  <header class="identity-demo-header">
+    <div>
+      <p class="eyebrow">Module 10 • Session 2</p>
+      <h1>{{ title() }}</h1>
+    </div>
+  </header>
+
+  <section class="identity-demo-panel">
+    <div class="login-card">
+      <h2>Cookie-backed login</h2>
+
+      <label for="username">Username</label>
+      <input id="username" type="text" [value]="username()" (input)="username.set($any($event.target).value)" />
+
+      <label for="password">Password</label>
+      <input id="password" type="password" [value]="password()" (input)="password.set($any($event.target).value)" />
+
+      <button type="button" (click)="login()">Log in</button>
+    </div>
+
+    <div class="session-card">
+      <h2>Session state</h2>
+      @if (currentUser(); as user) {
+        <p><strong>User:</strong> {{ user.displayName }}</p>
+        <p><strong>Role:</strong> {{ user.role }}</p>
+      } @else {
+        <p>No active session.</p>
+      }
+
+      <button type="button" (click)="triggerXsrfWrite()" [disabled]="!isAuthenticated()">
+        Trigger XSRF-protected write
+      </button>
+
+      <p class="status"><strong>Status:</strong> {{ status() }}</p>
+    </div>
+  </section>
+
+  <router-outlet />
+</div>

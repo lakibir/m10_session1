@@ -2,11 +2,14 @@
   "/api": {
     "target": "http://localhost:5000",
     "secure": false,
-    "changeOrigin": true
+    "changeOrigin": true,
+    "cookieDomainRewrite": "localhost"
   },
   "/hubs": {
     "target": "http://localhost:5000",
     "secure": false,
-    "ws": true
+    "ws": true,
+    "changeOrigin": true,
+    "cookieDomainRewrite": "localhost"
   }
 }
